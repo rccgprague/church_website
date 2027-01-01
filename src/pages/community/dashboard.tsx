@@ -7,6 +7,7 @@ import {
 import { useUser } from "@clerk/nextjs";
 import styled from "@emotion/styled";
 import axios from "axios";
+import Link from "next/link";
 import { GetServerSideProps } from "next";
 import { loadCatalog } from "@/src/utils/lingui";
 import Colors from "@/src/theme/color";
@@ -91,6 +92,10 @@ export default function DashboardPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteLink, setInviteLink] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
 
   useEffect(() => {
     if (!isLoaded || !user) return;
@@ -103,14 +108,8 @@ export default function DashboardPage() {
       setMember(data.member);
 
       if (data.member.status === "approved") {
-        const biz = await axios.get(
-          `/api/community/businesses?owner=${data.member.id}`
-        );
-        // Filter to own businesses client-side (the API returns all; we filter here)
-        // For a proper implementation, the API would accept ?owner= param
-        setBusinesses(biz.data.businesses.filter(
-          (b: CommunityBusiness) => b.owner_id === data.member.id
-        ));
+        const biz = await axios.get("/api/community/businesses?mine=true");
+        setBusinesses(biz.data.businesses);
       }
     } catch (err: any) {
       if (err.response?.status === 404) setNotRegistered(true);
@@ -167,6 +166,26 @@ export default function DashboardPage() {
     loadData();
   };
 
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviting(true);
+    setInviteLink("");
+    try {
+      const { data } = await axios.post("/api/community/invites", { email: inviteEmail || undefined });
+      const url = `${window.location.origin}/community/register?token=${data.invite.token}`;
+      setInviteLink(url);
+      setInviteEmail("");
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const copyInviteLink = () => {
+    navigator.clipboard.writeText(inviteLink);
+    setInviteCopied(true);
+    setTimeout(() => setInviteCopied(false), 2000);
+  };
+
   if (!isLoaded) return null;
 
   if (notRegistered) {
@@ -216,6 +235,26 @@ export default function DashboardPage() {
                           Your membership is pending admin approval. You will be
                           notified once approved.
                         </p>
+                      )}
+                      {member.role === "admin" && (
+                        <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid #eee" }}>
+                          <Link
+                            href="/community/admin"
+                            style={{
+                              display: "block",
+                              background: Colors.dark,
+                              color: "#fff",
+                              textAlign: "center",
+                              padding: "10px 16px",
+                              borderRadius: 8,
+                              fontWeight: 600,
+                              textDecoration: "none",
+                              fontSize: "0.9rem",
+                            }}
+                          >
+                            Admin Panel
+                          </Link>
+                        </div>
                       )}
                     </>
                   )}
@@ -300,6 +339,65 @@ export default function DashboardPage() {
                   )}
                 </Card.Body>
               </SectionCard>
+
+              {/* Invite a Member */}
+              {member?.status === "approved" && (
+                <SectionCard>
+                  <Card.Body>
+                    <h3 style={{ marginBottom: 4 }}>Invite a Member</h3>
+                    <p style={{ color: Colors.grey, fontSize: "0.9rem", marginBottom: 20 }}>
+                      Generate a one-time invite link to share with someone
+                      you&apos;d like to welcome into the community.
+                    </p>
+                    <Form onSubmit={handleInvite}>
+                      <Row className="g-2 align-items-end">
+                        <Col md={7}>
+                          <Form.Group>
+                            <Form.Label style={{ fontSize: "0.9rem" }}>
+                              Pre-fill their email (optional)
+                            </Form.Label>
+                            <Form.Control
+                              type="email"
+                              value={inviteEmail}
+                              onChange={(e) => setInviteEmail(e.target.value)}
+                              placeholder="friend@example.com"
+                            />
+                          </Form.Group>
+                        </Col>
+                        <Col md="auto">
+                          <ActionButton type="submit" disabled={inviting}>
+                            {inviting ? "Generating..." : "Generate Link"}
+                          </ActionButton>
+                        </Col>
+                      </Row>
+                    </Form>
+
+                    {inviteLink && (
+                      <div style={{ marginTop: 16 }}>
+                        <div
+                          onClick={copyInviteLink}
+                          style={{
+                            background: "#f0f7ff",
+                            border: "1px solid #bbdefb",
+                            borderRadius: 8,
+                            padding: "12px 16px",
+                            fontFamily: "monospace",
+                            fontSize: "0.85rem",
+                            wordBreak: "break-all",
+                            cursor: "pointer",
+                            userSelect: "all",
+                          }}
+                        >
+                          {inviteLink}
+                        </div>
+                        <small style={{ color: Colors.grey, marginTop: 6, display: "block" }}>
+                          {inviteCopied ? "✓ Copied!" : "Click to copy"} · Single use · Expires in 7 days
+                        </small>
+                      </div>
+                    )}
+                  </Card.Body>
+                </SectionCard>
+              )}
             </Col>
           </Row>
         </Container>
